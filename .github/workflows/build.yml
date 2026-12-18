@@ -1,0 +1,72 @@
+name: Build iOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Compila IPA
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Seleziona Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Uso $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+
+      - name: Installa XcodeGen
+        run: brew install xcodegen
+
+      - name: Genera progetto Xcode
+        run: xcodegen generate
+
+      - name: Compila (senza firma)
+        run: |
+          xcodebuild -quiet \
+            -project Verba.xcodeproj \
+            -scheme Verba \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Crea IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Verba.app Payload/
+          zip -qry Verba.ipa Payload
+          ls -lh Verba.ipa
+
+      - name: Carica artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Verba-ipa
+          path: Verba.ipa
+
+      - name: Pubblica release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Verba 1.0 (build ${{ github.run_number }})
+          body: |
+            IPA non firmata, compilata automaticamente da GitHub Actions.
+            Installala con AltStore, SideStore o Sideloadly (firmano con il tuo Apple ID).
+            Richiede iOS 26 e un iPhone con Apple Intelligence (iPhone 15 Pro o successivo).
+          files: Verba.ipa
+          make_latest: true
